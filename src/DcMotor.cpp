@@ -1,7 +1,12 @@
 #include <Arduino.h>
 #include <DcMotor.h>
 
-DcMotor::DcMotor() : state(MotorState::STOPPED) {
+// Definition of static members
+MotorState DcMotor::state = MotorState::STOPPED;
+float DcMotor::x_pos = 0.0f;
+volatile unsigned long DcMotor::pulseCount = 0;
+
+DcMotor::DcMotor() {
     // initialize pins
     // Setup motor control pins
     ledcSetup(pwmChannel, pwmFreq, pwmResolution);
@@ -11,9 +16,27 @@ DcMotor::DcMotor() : state(MotorState::STOPPED) {
     pinMode(BIN2, OUTPUT);
     // Setup encoder pin
     pinMode(ENCODER_A, INPUT_PULLUP);
+    attachInterrupt(digitalPinToInterrupt(ENCODER_A), encoderISR, FALLING);
     digitalWrite(STBY, HIGH);
 }
 
+void IRAM_ATTR DcMotor::encoderISR() {
+    if (state == MotorState::GOING_RIGHT) {
+        pulseCount--;
+    } else if (state == MotorState::GOING_LEFT) {
+        pulseCount++;
+    }
+}
+
+void DcMotor::update_xpos() {
+    static long lastPulseCount = 0;
+    long pulses = pulseCount;
+    long diff = pulses - lastPulseCount;
+    lastPulseCount = pulses;
+
+    // 330 pulses per turn → convert to distance
+    x_pos += diff * 0.12f;  
+}
 void DcMotor::stop() {
     digitalWrite(BIN1, HIGH);
     digitalWrite(BIN2, HIGH);
@@ -34,9 +57,11 @@ void DcMotor::motorCommand(float u) {
   if (u > 0) {
     digitalWrite(BIN1, LOW);  
     digitalWrite(BIN2, HIGH);
+    state = MotorState::GOING_LEFT;
   } else {
     digitalWrite(BIN2, LOW);
     digitalWrite(BIN1, HIGH);
+    state = MotorState::GOING_RIGHT;
     u = -u; // magnitude
   }
 
